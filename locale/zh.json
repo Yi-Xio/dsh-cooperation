@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "协作模式",
+    "description": "DSH 协作模式，跨机 Session 通信，提供 传输层 与 描述 审核 - 执行模式 的 业务 skill"
+  }
+}

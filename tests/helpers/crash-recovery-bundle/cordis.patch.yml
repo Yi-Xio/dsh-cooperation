@@ -1,0 +1,4 @@
+- insert:
+    - id: review-collab-crash-recovery
+      name: dsh-review-crash-recovery
+      config: {}

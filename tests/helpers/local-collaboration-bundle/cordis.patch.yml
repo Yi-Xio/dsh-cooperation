@@ -1,0 +1,4 @@
+- insert:
+    - id: review-collab-local-acceptance
+      name: dsh-review-local-acceptance
+      config: {}

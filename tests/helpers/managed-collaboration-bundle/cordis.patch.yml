@@ -1,0 +1,4 @@
+- insert:
+    - id: review-managed-acceptance
+      name: dsh-review-managed-acceptance
+      config: {}

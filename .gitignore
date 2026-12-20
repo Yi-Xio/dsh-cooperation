@@ -1,0 +1,9 @@
+node_modules/
+coverage/
+*.log
+*.tsbuildinfo
+*.tgz
+.DS_Store
+.dsh/
+
+# lib/ is intentionally tracked: GitHub installs use the prebuilt package.

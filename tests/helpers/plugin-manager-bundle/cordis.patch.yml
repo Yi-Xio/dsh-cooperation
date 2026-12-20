@@ -1,0 +1,4 @@
+- insert:
+    - id: review-collab-pm-acceptance
+      name: dsh-plugin-manager-acceptance
+      config: {}
