@@ -82,8 +82,6 @@ function profilePatch({ stateDir }) {
   return `- id: dsh-cooperation
   config:
     stateDir: ${JSON.stringify(stateDir)}
-- id: tool-session-control
-  disabled: false
 `
 }
 

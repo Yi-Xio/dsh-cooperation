@@ -141,6 +141,7 @@ test('isolated plugin_manager tool disables, re-enables without auto-dial, and r
   assert.equal(disabledStatus.disableResult?.application, 'applied')
   assert.equal(disabledStatus.disabledToolsAbsent, true)
   assert.equal(disabledStatus.disabledSkillAbsent, true)
+  assert.equal(disabledStatus.disabledNativeMessageAbsent, true)
   const readManaged = async () => JSON.parse(await readFile(join(pluginStateDir, 'managed.json'), 'utf8'))
   const managed = await readManaged()
   assert.equal(managed.version, 2)
@@ -157,6 +158,7 @@ test('isolated plugin_manager tool disables, re-enables without auto-dial, and r
   assert.equal(enabledStatus.enableResult?.application, 'applied')
   assert.equal(enabledStatus.enabledToolsVisible, true)
   assert.equal(enabledStatus.enabledSkillVisible, true)
+  assert.equal(enabledStatus.enabledNativeMessageVisible, true)
   const enabledManaged = await readManaged()
   assert.deepEqual(enabledManaged.peers, {}, 're-enabled generic communication plugin must not auto-dial a peer')
   assert.equal(enabledManaged.listenerPort, listenerPort)
@@ -170,6 +172,7 @@ test('isolated plugin_manager tool disables, re-enables without auto-dial, and r
   assert.equal(removedStatus.removeResult?.application, 'applied')
   assert.equal(removedStatus.removedToolsAbsent, true)
   assert.equal(removedStatus.removedSkillAbsent, true)
+  assert.equal(removedStatus.removedNativeMessageAbsent, true)
   await waitUntil(() => isPortBindable(listenerPort), { timeoutMs: 12_000, label: 'collaboration listener release after plugin_manager remove' })
 
   await stopChild(child, exitPromise)

@@ -1,0 +1,4 @@
+- insert:
+    - id: existing-session-install-acceptance
+      name: dsh-existing-session-install-acceptance
+      config: {}

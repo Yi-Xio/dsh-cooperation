@@ -94,12 +94,15 @@ export async function apply(ctx) {
     disableResult: null,
     disabledToolsAbsent: false,
     disabledSkillAbsent: false,
+    disabledNativeMessageAbsent: false,
     enableResult: null,
     enabledToolsVisible: false,
     enabledSkillVisible: false,
+    enabledNativeMessageVisible: false,
     removeResult: null,
     removedToolsAbsent: false,
     removedSkillAbsent: false,
+    removedNativeMessageAbsent: false,
   }
   const writeStatus = () => {
     if (!disposed) {
@@ -111,6 +114,7 @@ export async function apply(ctx) {
     writeStatus()
   }
   const collabToolsVisible = () => COLLAB_TOOLS.every(name => ctx.tools.getAll().some(tool => tool.name === name))
+  const nativeMessageVisible = () => agent !== undefined && ctx.tools.get('session_send_message', agent) !== undefined
   const skillVisible = async () => {
     try {
       const skills = await ctx.skills.list({})
@@ -169,9 +173,10 @@ export async function apply(ctx) {
         }
         if (stage === 2) {
           status.disableResult = summarizeResult(lastResult)
-          await waitFor(async () => !collabToolsVisible() && !(await skillVisible()), 15_000, 'collaboration tools and skill disappearance')
+          await waitFor(async () => !collabToolsVisible() && !nativeMessageVisible() && !(await skillVisible()), 15_000, 'collaboration tools, native messaging and skill disappearance')
           status.disabledToolsAbsent = !collabToolsVisible()
           status.disabledSkillAbsent = !(await skillVisible())
+          status.disabledNativeMessageAbsent = !nativeMessageVisible()
           status.checkpoint = 'disabled'
           writeStatus()
           await waitForGate(gates.disabled)
@@ -182,9 +187,10 @@ export async function apply(ctx) {
         }
         if (stage === 3) {
           status.enableResult = summarizeResult(lastResult)
-          await waitFor(async () => collabToolsVisible() && await skillVisible(), 15_000, 'collaboration tools and skill restoration')
+          await waitFor(async () => collabToolsVisible() && nativeMessageVisible() && await skillVisible(), 15_000, 'collaboration tools, native messaging and skill restoration')
           status.enabledToolsVisible = collabToolsVisible()
           status.enabledSkillVisible = await skillVisible()
+          status.enabledNativeMessageVisible = nativeMessageVisible()
           status.checkpoint = 'enabled'
           writeStatus()
           await waitForGate(gates.enabled)
@@ -195,9 +201,10 @@ export async function apply(ctx) {
         }
         if (stage === 5) {
           status.removeResult = summarizeResult(lastResult)
-          await waitFor(async () => !collabToolsVisible() && !(await skillVisible()), 15_000, 'collaboration tools and skill removal')
+          await waitFor(async () => !collabToolsVisible() && !nativeMessageVisible() && !(await skillVisible()), 15_000, 'collaboration tools, native messaging and skill removal')
           status.removedToolsAbsent = !collabToolsVisible()
           status.removedSkillAbsent = !(await skillVisible())
+          status.removedNativeMessageAbsent = !nativeMessageVisible()
           status.done = true
           writeStatus()
           stage = 6

@@ -1,3 +1,5 @@
+- id: tool-session-control
+  disabled: false
 - insert:
     - id: dsh-cooperation
       name: dsh-cooperation

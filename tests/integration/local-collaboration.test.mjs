@@ -88,11 +88,6 @@ test('isolated local DSH host completes two ordinary Sessions through built-in s
     ['plugin', '--profile', 'local-collab-test', 'add', helperRoot, '--ignore-scripts'],
     commandOptions,
   )
-  await writeFile(
-    join(tempHome, 'profiles', 'local-collab-test', 'cordis.patch.yml'),
-    '- id: tool-session-control\n  disabled: false\n',
-    'utf8',
-  )
 
   child = spawn(
     dshBin,
