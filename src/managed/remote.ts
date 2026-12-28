@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { sanitizeMessage } from '../shared/validation.js'
+import type { RemoteSessionControlRequest } from '../control/types.js'
 import type {
   ManagedControlResponse,
   ManagedInviteRequest,
@@ -75,10 +76,14 @@ async function relayRequest<Result>(
   if (signal.aborted) return helperFailure('CONNECT_CANCELLED', 'collaboration operation was cancelled')
   let source: string
   try {
-    source = await readFile(new URL('./remote-helper.js', import.meta.url), 'utf8')
+    source = await readFile(new URL('./remote-helper.js', import.meta.url), { encoding: 'utf8', signal })
   } catch {
+    if (signal.aborted) return helperFailure('CONNECT_CANCELLED', 'collaboration operation was cancelled')
     return helperFailure('REMOTE_HELPER_UNAVAILABLE', 'the packaged remote helper is unavailable')
   }
+  // Cancellation during the asynchronous helper read must never spawn a
+  // remote operation: an abort listener installed after spawn cannot replay it.
+  if (signal.aborted) return helperFailure('CONNECT_CANCELLED', 'collaboration operation was cancelled')
   const payload = Buffer.from(JSON.stringify({
     code: Buffer.from(source, 'utf8').toString('base64'),
     req: {
@@ -101,6 +106,10 @@ async function relayRequest<Result>(
     const child = spawn(options.command ?? 'ssh', [
       '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=12', host, remoteCommand,
     ], { stdio: ['pipe', 'pipe', 'pipe'] })
+    // Decode both streams incrementally so a multibyte title or message split
+    // across stdout chunks is not replaced with U+FFFD before JSON parsing.
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
     const finish = (value: ManagedControlResponse<Result>): void => {
       if (settled) return
       settled = true
@@ -118,9 +127,12 @@ async function relayRequest<Result>(
     }, timeoutMs)
     timer.unref()
     signal.addEventListener('abort', onAbort, { once: true })
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout.on('data', (chunk: string | Buffer) => {
       if (settled) return
-      if (stdout.length < 262144) stdout += chunk.toString('utf8').slice(0, 262144 - stdout.length)
+      if (stdout.length < 262144) {
+        const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+        stdout += text.slice(0, 262144 - stdout.length)
+      }
       const newline = stdout.indexOf('\n')
       if (newline < 0) return
       try {
@@ -142,8 +154,11 @@ async function relayRequest<Result>(
         // A later chunk or the close handler will report malformed output.
       }
     })
-    child.stderr.on('data', (chunk: Buffer) => {
-      if (stderr.length < 8192) stderr += chunk.toString('utf8').slice(0, 8192 - stderr.length)
+    child.stderr.on('data', (chunk: string | Buffer) => {
+      if (stderr.length < 8192) {
+        const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+        stderr += text.slice(0, 8192 - stderr.length)
+      }
     })
     child.once('error', () => {
       finish(helperFailure('SSH_UNAVAILABLE', `could not start SSH to "${host}"`))
@@ -215,4 +230,22 @@ export function relayRemove(
   options: ManagedSshOptions = {},
 ): Promise<ManagedControlResponse<ManagedRemoveResult>> {
   return relayRequest<ManagedRemoveResult>(host, { action: 'remove', remove }, signal, options)
+}
+
+/**
+ * Relay one restricted Session-control action through existing OpenSSH trust.
+ * The request never contains an initial prompt body or a plugin secret.
+ * @param host - existing SSH alias or user@host.
+ * @param request - inspect, rename, or target-side create action.
+ * @param signal - caller cancellation.
+ * @param options - test timing/command overrides.
+ * @returns validated structured result from the remote plugin.
+ */
+export function relaySessionControl<Result>(
+  host: string,
+  request: RemoteSessionControlRequest,
+  signal: AbortSignal,
+  options: ManagedSshOptions = {},
+): Promise<ManagedControlResponse<Result>> {
+  return relayRequest<Result>(host, request, signal, options)
 }

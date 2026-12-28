@@ -16,6 +16,25 @@ function failure(code: string, message: string): ManagedControlResponse {
   return { ok: false, error: { code, message } }
 }
 
+function validSessionControlRequest(request: RemoteHelperRequest): boolean {
+  if ((request.action !== 'inspect' && request.action !== 'rename' && request.action !== 'create')
+    || request.request === null || typeof request.request !== 'object') return false
+  const payload = request.request as unknown as Record<string, unknown>
+  if (request.action === 'inspect') {
+    return typeof payload.sessionId === 'string' && payload.sessionId.length > 0 && payload.sessionId.length <= 256
+  }
+  if (request.action === 'rename') {
+    return typeof payload.sessionId === 'string' && payload.sessionId.length > 0 && payload.sessionId.length <= 256
+      && typeof payload.title === 'string' && payload.title.length <= 32768
+  }
+  return typeof payload.operationId === 'string' && payload.operationId.length > 0 && payload.operationId.length <= 128
+    && typeof payload.requesterNodeId === 'string' && payload.requesterNodeId.length > 0 && payload.requesterNodeId.length <= 256
+    && typeof payload.requesterSessionId === 'string' && payload.requesterSessionId.length > 0 && payload.requesterSessionId.length <= 256
+    && typeof payload.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(payload.fingerprint)
+    && typeof payload.plannedSessionId === 'string' && payload.plannedSessionId.length > 0 && payload.plannedSessionId.length <= 256
+    && (payload.title === undefined || typeof payload.title === 'string' && payload.title.length <= 32768)
+}
+
 async function stateDirFor(request: RemoteHelperRequest): Promise<string> {
   if (typeof request.stateDir === 'string' && request.stateDir.length > 0) {
     return resolve(request.stateDir)
@@ -64,7 +83,8 @@ async function readDiscovery(request: RemoteHelperRequest): Promise<Discovery | 
  */
 export async function run(request: RemoteHelperRequest): Promise<ManagedControlResponse> {
   if (request === null || typeof request !== 'object'
-    || (request.action !== 'invite' && request.action !== 'remove')) {
+    || (request.action !== 'invite' && request.action !== 'remove'
+      && request.action !== 'inspect' && request.action !== 'rename' && request.action !== 'create')) {
     return failure('REMOTE_HELPER_INVALID', 'remote helper received an invalid request')
   }
   if (request.action === 'invite' && (request.invite === undefined || typeof request.invite !== 'object')) {
@@ -72,6 +92,10 @@ export async function run(request: RemoteHelperRequest): Promise<ManagedControlR
   }
   if (request.action === 'remove' && (request.remove === undefined || typeof request.remove !== 'object')) {
     return failure('REMOTE_HELPER_INVALID', 'remote helper received an invalid removal request')
+  }
+  if ((request.action === 'inspect' || request.action === 'rename' || request.action === 'create')
+    && !validSessionControlRequest(request)) {
+    return failure('REMOTE_HELPER_INVALID', 'remote helper received an invalid Session control request')
   }
   const discovery = await readDiscovery(request)
   if (discovery === undefined) {
@@ -91,12 +115,23 @@ export async function run(request: RemoteHelperRequest): Promise<ManagedControlR
       socket.destroy()
       resolveResponse(value)
     }
-    const timer = setTimeout(() => finish(failure('REMOTE_PLUGIN_TIMEOUT', 'remote plugin did not answer in time')), 20000)
+    const controlTimeoutMs = request.action === 'invite' || request.action === 'remove' ? 20000 : 60000
+    const timer = setTimeout(() => finish(failure('REMOTE_PLUGIN_TIMEOUT', 'remote plugin did not answer in time')), controlTimeoutMs)
     timer.unref()
     socket.once('connect', () => {
-      const envelope = request.action === 'invite'
-        ? { action: 'invite', secret: discovery.controlSecret, invite: request.invite }
-        : { action: 'remove', secret: discovery.controlSecret, ...request.remove }
+      let envelope: Record<string, unknown>
+      if (request.action === 'invite') {
+        envelope = { action: 'invite', secret: discovery.controlSecret, invite: request.invite }
+      } else if (request.action === 'remove') {
+        envelope = {
+          action: 'remove',
+          secret: discovery.controlSecret,
+          requesterNodeId: request.remove.requesterNodeId,
+          ...(request.remove.linkId === undefined ? {} : { linkId: request.remove.linkId }),
+        }
+      } else {
+        envelope = { action: request.action, secret: discovery.controlSecret, request: request.request }
+      }
       socket.write(`${JSON.stringify(envelope)}\n`)
     })
     socket.on('data', (chunk: Buffer | string) => {

@@ -29,6 +29,15 @@ function processGone(pid) {
   }
 }
 
+async function readStartedPid(pidFile) {
+  let pid
+  await waitFor(async () => {
+    pid = Number(await readFile(pidFile, 'utf8').catch(() => ''))
+    return Number.isInteger(pid) && pid > 0
+  }, { timeoutMs: 4000, intervalMs: 25 })
+  return pid
+}
+
 test('managed tunnel starts, restarts after an unexpected child death, and stops without residue', {
   skip: process.platform === 'win32' ? 'POSIX executable shim used only for this supervisor unit test' : false,
   timeout: 15_000,
@@ -65,7 +74,9 @@ test('managed tunnel starts, restarts after an unexpected child death, and stops
       command,
       readyTimeoutMs: 4000,
     })
-    const firstPid = Number(await readFile(pidFile, 'utf8'))
+    // Readiness probes only the local forward port; the shim writes its pid
+    // after both test listeners bind, which can finish just after ensure().
+    const firstPid = await readStartedPid(pidFile)
     assert.ok(Number.isInteger(firstPid) && firstPid > 0)
     assert.equal(await portAccepts(localForwardPort), true)
     assert.equal(await portAccepts(remoteForwardPort), true)
@@ -125,7 +136,7 @@ test('managed tunnel stop reaps an SSH child that ignores SIGTERM before killing
         command,
         readyTimeoutMs: 4000,
       })
-      childPid = Number(await readFile(pidFile, 'utf8'))
+      childPid = await readStartedPid(pidFile)
       assert.ok(Number.isInteger(childPid) && childPid > 0)
       assert.equal(await portAccepts(localForwardPort), true)
       const started = Date.now()

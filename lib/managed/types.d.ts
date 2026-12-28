@@ -1,3 +1,4 @@
+import type { RemoteSessionControlRequest } from '../control/types.js';
 /** Durable format version for plugin-managed Session communication. */
 export declare const MANAGED_STATE_VERSION = 2;
 /** One ordinary Session endpoint. */
@@ -75,7 +76,9 @@ export type ManagedControlRequest = {
     invite: ManagedInviteRequest;
 } | ({
     secret: string;
-} & ManagedRemoveRequest);
+} & ManagedRemoveRequest) | ({
+    secret: string;
+} & RemoteSessionControlRequest);
 /** Structured local control result. */
 export type ManagedControlResponse<Value = unknown> = {
     ok: true;
@@ -88,15 +91,18 @@ export type ManagedControlResponse<Value = unknown> = {
     };
 };
 /** Request relayed by the minimal remote helper executed over SSH. */
-export interface RemoteHelperRequest {
-    action: 'invite' | 'remove';
-    invite?: ManagedInviteRequest;
-    remove?: ManagedRemoveRequest;
+export type RemoteHelperRequest = {
     /** Test-only override; normal deployments discover the plugin-owned locator. */
     stateDir?: string;
     /** Test-only override for an isolated user home's locator directory. */
     locatorDir?: string;
-}
+} & ({
+    action: 'invite';
+    invite: ManagedInviteRequest;
+} | {
+    action: 'remove';
+    remove: ManagedRemoveRequest;
+} | RemoteSessionControlRequest);
 /** Result displayed by the agent-facing generic connect tool. */
 export interface ManagedConnectResult {
     link_id: string;

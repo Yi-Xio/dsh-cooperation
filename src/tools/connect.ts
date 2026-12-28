@@ -1,6 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ManagedConnectInput, ManagedCollaboration } from '../managed/service.js'
-import { requireCallerSession } from './shared.js'
+import { requireCallerSession, withVisibleFailureCode } from './shared.js'
 
 const CONNECT_OUTPUT = {
   type: 'object' as const,
@@ -57,15 +57,17 @@ export function createConnectTool(managed: Pick<ManagedCollaboration, 'connect'>
       render: renderConnect,
     },
     async execute(args, exec) {
-      const senderSessionId = requireCallerSession(exec)
-      const input: ManagedConnectInput = {
-        senderSessionId,
-        host: args.host,
-        targetSession: args.target_session,
-        allowResume: args.allow_resume ?? true,
-        signal: exec.signal,
-      }
-      return managed.connect(input)
+      return withVisibleFailureCode(async () => {
+        const senderSessionId = requireCallerSession(exec)
+        const input: ManagedConnectInput = {
+          senderSessionId,
+          host: args.host,
+          targetSession: args.target_session,
+          allowResume: args.allow_resume ?? true,
+          signal: exec.signal,
+        }
+        return managed.connect(input)
+      })
     },
   })
 }

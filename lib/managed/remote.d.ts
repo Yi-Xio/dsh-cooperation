@@ -1,3 +1,4 @@
+import type { RemoteSessionControlRequest } from '../control/types.js';
 import type { ManagedControlResponse, ManagedInviteRequest, ManagedInviteResult, ManagedRemoveRequest, ManagedRemoveResult } from './types.js';
 export interface ManagedSshOptions {
     command?: string;
@@ -23,3 +24,13 @@ export declare function relayInvite(host: string, invite: ManagedInviteRequest, 
  * @param options - test timing/command overrides.
  */
 export declare function relayRemove(host: string, remove: ManagedRemoveRequest, signal: AbortSignal, options?: ManagedSshOptions): Promise<ManagedControlResponse<ManagedRemoveResult>>;
+/**
+ * Relay one restricted Session-control action through existing OpenSSH trust.
+ * The request never contains an initial prompt body or a plugin secret.
+ * @param host - existing SSH alias or user@host.
+ * @param request - inspect, rename, or target-side create action.
+ * @param signal - caller cancellation.
+ * @param options - test timing/command overrides.
+ * @returns validated structured result from the remote plugin.
+ */
+export declare function relaySessionControl<Result>(host: string, request: RemoteSessionControlRequest, signal: AbortSignal, options?: ManagedSshOptions): Promise<ManagedControlResponse<Result>>;

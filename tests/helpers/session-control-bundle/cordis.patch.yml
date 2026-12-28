@@ -1,0 +1,4 @@
+- insert:
+    - id: session-control-acceptance
+      name: dsh-session-control-acceptance
+      config: {}

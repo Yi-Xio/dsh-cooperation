@@ -1,6 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { SendInput } from '../runtime/collaboration.js'
-import { requireCallerSession, sendResultForModel, type CollaborationOperations } from './shared.js'
+import { requireCallerSession, sendResultForModel, withVisibleFailureCode, type CollaborationOperations } from './shared.js'
 import { SEND_OUTPUT, SEND_OUTPUT_RENDER } from './send-output.js'
 
 /**
@@ -35,14 +35,16 @@ export function createSendTool(runtime: CollaborationOperations) {
       render: SEND_OUTPUT_RENDER,
     },
     async execute(args, exec) {
-      const senderSessionId = requireCallerSession(exec)
-      const input: SendInput = {
-        linkId: args.link_id,
-        senderSessionId,
-        message: args.message,
-        signal: exec.signal,
-      }
-      return sendResultForModel(await runtime.send(input))
+      return withVisibleFailureCode(async () => {
+        const senderSessionId = requireCallerSession(exec)
+        const input: SendInput = {
+          linkId: args.link_id,
+          senderSessionId,
+          message: args.message,
+          signal: exec.signal,
+        }
+        return sendResultForModel(await runtime.send(input))
+      })
     },
   })
 }

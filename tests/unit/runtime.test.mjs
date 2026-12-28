@@ -816,3 +816,55 @@ test('status is scoped to caller, reports generic links/counts/issues, and expos
   assert.equal(JSON.stringify(status).includes('Plain text without'), false)
   assert.throws(() => fixture.runtime.statusFor('unconfigured-session'), error => error.code === 'NOT_AUTHORIZED_SENDER')
 })
+
+test('an orchestration-reserved stable message id reuses accepted or unknown records instead of creating a second message', async (t) => {
+  const fixture = await sendAcceptedFixture(t, { transport: { ackTimeoutMs: 20 } })
+  const { runtime, transport, repository } = fixture
+  const first = runtime.send({ ...senderSend(), messageId: 'msg-stable-2' })
+  await waitFor(() => transport.sent.length === 1)
+  assert.equal((await first).status, 'unknown')
+  const second = runtime.send({ ...senderSend(), messageId: 'msg-stable-2' })
+  await waitFor(() => transport.sent.length === 2)
+  const retryEnvelope = transport.sent[1].envelope
+  assert.equal(retryEnvelope.messageId, 'msg-stable-2')
+  assert.equal(retryEnvelope.content, senderSend().message)
+  transport.receiveAck('win', {
+    messageId: retryEnvelope.messageId,
+    linkId: LINK_ID,
+    status: 'accepted',
+    receipt: receiptFor(retryEnvelope, 'dsh-stable-2'),
+  })
+  const accepted = await second
+  assert.equal(accepted.status, 'accepted')
+  assert.equal(accepted.messageId, 'msg-stable-2')
+  const again = await runtime.send({ ...senderSend(), messageId: 'msg-stable-2', message: 'must not overwrite accepted content' })
+  assert.equal(again.status, 'accepted')
+  assert.equal(again.messageId, 'msg-stable-2')
+  assert.equal(transport.sent.length, 2)
+  const record = repository.snapshot().outbox[messageKey(LINK_ID, 'msg-stable-2')]
+  assert.equal(record.attempts, 2)
+  assert.equal(record.state, 'accepted')
+})
+
+test('a concurrent send using the same reserved message id reports in-flight instead of a storage failure', async (t) => {
+  const fixture = await sendAcceptedFixture(t, { transport: { ackTimeoutMs: 500 } })
+  const { runtime, transport } = fixture
+  const first = runtime.send({ ...senderSend(), messageId: 'msg-stable-concurrent' })
+  const second = runtime.send({ ...senderSend(), messageId: 'msg-stable-concurrent' })
+  await assert.rejects(
+    () => second,
+    error => error.code === 'DELIVERY_IN_FLIGHT',
+  )
+  assert.equal(transport.sent.length, 1)
+  assert.equal(transport.sent[0].envelope.messageId, 'msg-stable-concurrent')
+  const envelope = transport.sent[0].envelope
+  transport.receiveAck('win', {
+    messageId: envelope.messageId,
+    linkId: LINK_ID,
+    status: 'accepted',
+    receipt: receiptFor(envelope, 'dsh-stable-concurrent'),
+  })
+  const accepted = await first
+  assert.equal(accepted.status, 'accepted')
+  assert.equal(accepted.messageId, 'msg-stable-concurrent')
+})

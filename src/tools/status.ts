@@ -1,5 +1,5 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { requireCallerSession, statusForModel, type CollaborationOperations } from './shared.js'
+import { requireCallerSession, statusForModel, withVisibleFailureCode, type CollaborationOperations } from './shared.js'
 
 /**
  * Build the status tool for the calling Session's generic remote links.
@@ -12,15 +12,18 @@ export function createStatusTool(runtime: CollaborationOperations) {
     host: 'independent',
     description:
       'Show transport and link status for the calling Session, including message delivery states that need attention. '
-      + 'Returns no message bodies or credentials. Use it before explicitly retrying an unknown result.',
+      + 'Returns no message bodies or credentials. Returns an error when the calling Session has no remote link. '
+      + 'Use it before explicitly retrying an unknown result.',
     parameters: {},
     output: {
       schema: { type: 'json' },
       render: (_args, value) => [{ type: 'text' as const, text: JSON.stringify(value) }],
     },
     execute(_args, exec) {
-      const senderSessionId = requireCallerSession(exec)
-      return Promise.resolve(statusForModel(runtime.statusFor(senderSessionId)))
+      return withVisibleFailureCode(() => {
+        const senderSessionId = requireCallerSession(exec)
+        return statusForModel(runtime.statusFor(senderSessionId))
+      })
     },
   })
 }

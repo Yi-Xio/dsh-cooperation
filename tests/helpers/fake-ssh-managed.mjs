@@ -5,6 +5,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer } from 'node:net'
+import { join } from 'node:path'
 
 const EXPECTED_HOST = '__EXPECTED_HOST__'
 const REMOTE_HOME = '__REMOTE_HOME__'
@@ -16,6 +17,20 @@ const args = process.argv.slice(2)
 const tunnelMode = args.includes('-N')
 const host = tunnelMode ? args.at(-1) : args.at(-2)
 if (host !== EXPECTED_HOST) process.exit(3)
+
+function relayAction(remoteCommand) {
+  const outer = /Buffer\.from\('([^']+)',\s*'base64'\)\.toString\(\)/.exec(remoteCommand)
+  if (outer === null) return null
+  try {
+    const program = Buffer.from(outer[1], 'base64').toString('utf8')
+    const inner = /Buffer\.from\('([^']+)',\s*'base64'\)/.exec(program)
+    if (inner === null) return null
+    const payload = JSON.parse(Buffer.from(inner[1], 'base64').toString('utf8'))
+    return typeof payload?.req?.action === 'string' ? payload.req.action : null
+  } catch {
+    return null
+  }
+}
 
 if (tunnelMode && FAIL_TUNNEL_MARKER !== '__FAIL_TUNNEL_MARKER__'
   && existsSync(FAIL_TUNNEL_MARKER)) {
@@ -34,10 +49,22 @@ if (!tunnelMode && HANG_REMOVE_MARKER !== '__HANG_REMOVE_MARKER__'
 
 if (!tunnelMode) {
   const remoteCommand = args.at(-1)
+  const action = relayAction(remoteCommand)
   const result = spawnSync('/bin/sh', ['-c', remoteCommand], {
-    stdio: 'inherit',
+    stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, DSH_HOME: REMOTE_HOME },
   })
+  const dropOnce = process.env.DSH_TEST_FAKE_SSH_DROP_ONCE
+  const dropState = process.env.DSH_TEST_FAKE_SSH_DROP_STATE
+  if (typeof dropOnce === 'string' && dropOnce === action && typeof dropState === 'string') {
+    const marker = join(dropState, `dropped-${action}`)
+    if (!existsSync(marker)) {
+      writeFileSync(marker, 'dropped once\n')
+      process.exit(result.status ?? 1)
+    }
+  }
+  if (result.stdout !== undefined) process.stdout.write(result.stdout)
+  if (result.stderr !== undefined) process.stderr.write(result.stderr)
   process.exit(result.status ?? 1)
 }
 

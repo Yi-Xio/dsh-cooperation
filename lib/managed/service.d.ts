@@ -3,6 +3,7 @@ import { type ResolvedConfig } from '../config.js';
 import { type CollaborationLogger, type SendInput, type RetryInput, type CollaborationStatus } from '../runtime/collaboration.js';
 import type { SendResult } from '../protocol/types.js';
 import type { ManagedConnectResult, ManagedRemoveOutcome } from './types.js';
+import type { RemoteSessionControlRequest } from '../control/types.js';
 /** Product-facing local connection intent. */
 export interface ManagedConnectInput {
     senderSessionId: string;
@@ -53,10 +54,58 @@ export declare class ManagedCollaboration {
     private locatorPublished;
     private pendingPairings;
     private stopping;
+    private readonly retiredLinkIds;
+    private readonly linkPredecessors;
+    private linkRemovalObserver;
+    private sessionControlHandler;
     /**
      * @param options - plugin context, private state directory, defaults, and logger.
      */
     constructor(options: ManagedServiceOptions);
+    /**
+     * Attach the restricted Session-control domain handler before startup binds
+     * the loopback control endpoint. The manager keeps authentication, relay,
+     * and lifecycle only; business behavior remains in that domain.
+     * @param handler - target-side request handler.
+     */
+    setSessionControlHandler(handler: (request: RemoteSessionControlRequest) => Promise<unknown>): void;
+    /** Current authenticated node identity, available after state loading. */
+    get nodeId(): string;
+    /**
+     * Check whether this Node still has one locally-visible link.
+     * @param linkId - link identity recorded by the caller.
+     * @param localSessionId - calling local Session identity.
+     * @returns whether the link is still registered for that local Session.
+     */
+    hasLocalLink(linkId: string, localSessionId: string): boolean;
+    /**
+     * Find the locally registered link between two explicitly named Sessions.
+     * Used by Session control to recover whether an automatic link was ever
+     * committed, even when the SSH tunnel was not ready or the caller crashed.
+     * @param localSessionId - local ordinary Session endpoint.
+     * @param remoteSessionId - remote ordinary Session endpoint.
+     * @param remoteNodeId - remote node that owns the target endpoint.
+     * @returns the registered local link id, or undefined when no such link remains.
+     */
+    localLinkId(localSessionId: string, remoteSessionId: string, remoteNodeId: string): string | undefined;
+    /**
+     * Return whether this activation explicitly retired one local link. Control
+     * recovery uses this in addition to the live ledger so a removal racing a
+     * connect retry cannot be mistaken for a never-established link.
+     * @param linkId - link identity previously observed by the caller.
+     * @returns whether the local link was removed during this activation.
+     */
+    wasLocalLinkRemoved(linkId: string): boolean;
+    /**
+     * Observe explicit local link removals so the owning control domain can
+     * persist the evidence before an operation attempts recovery.
+     * @param observer - synchronous or asynchronous revocation recorder.
+     */
+    setLinkRemovalObserver(observer: (linkId: string, localSessionId: string, supersededLinkIds?: readonly string[]) => Promise<void> | void): void;
+    private rememberLinkReplacement;
+    private supersededLinkIds;
+    private rememberRetiredLink;
+    private notifyLinkRemoval;
     /** Load/generate identity, bind loopback endpoints, and restore automatic tunnels. */
     start(): Promise<void>;
     private doStart;

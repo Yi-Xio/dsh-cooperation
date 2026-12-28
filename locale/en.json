@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Collaboration mode",
-    "description": "DSH collaboration mode for cross-machine Session messaging, providing a transport layer and a business skill that describes the review-execution mode"
+    "description": "Cross-machine DSH Session messaging and control with passive inspection, creation, renaming, and a review-execution collaboration skill"
   }
 }

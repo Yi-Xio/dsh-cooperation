@@ -57,6 +57,25 @@ export function requireCallerSession(exec: { agent?: Agent }): string {
   return agent.id
 }
 
+/**
+ * Surface a stable collaboration failure code in the text DSH shows the model.
+ * The harness keeps `error.code` as result metadata but materializes only
+ * `Error: <message>` for the model, so tool-boundary failures carry the code
+ * in their visible message while preserving the original code and cause.
+ * @param action - tool body whose collaboration failures should be visible.
+ * @returns the tool body result on success.
+ */
+export async function withVisibleFailureCode<Value>(action: () => Promise<Value> | Value): Promise<Value> {
+  try {
+    return await action()
+  } catch (error) {
+    if (error instanceof CollaborationError) {
+      throw new CollaborationError(`[${error.code}] ${error.message}`, error.code, { cause: error })
+    }
+    throw error
+  }
+}
+
 /** Serialize a send/retry result for model consumption without internal envelope fields. */
 export function sendResultForModel(value: SendResult): SendResultForModel {
   return {

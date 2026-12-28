@@ -33,6 +33,15 @@ export interface SendResultForModel {
 export declare function requireCallerSession(exec: {
     agent?: Agent;
 }): string;
+/**
+ * Surface a stable collaboration failure code in the text DSH shows the model.
+ * The harness keeps `error.code` as result metadata but materializes only
+ * `Error: <message>` for the model, so tool-boundary failures carry the code
+ * in their visible message while preserving the original code and cause.
+ * @param action - tool body whose collaboration failures should be visible.
+ * @returns the tool body result on success.
+ */
+export declare function withVisibleFailureCode<Value>(action: () => Promise<Value> | Value): Promise<Value>;
 /** Serialize a send/retry result for model consumption without internal envelope fields. */
 export declare function sendResultForModel(value: SendResult): SendResultForModel;
 /** Serialize runtime status as a bounded snake_case document. */

@@ -52,6 +52,12 @@ export interface SendInput {
   senderSessionId: string
   message: string
   signal: AbortSignal
+  /**
+   * Optional plugin-owned stable identity for an idempotent orchestration
+   * step. Existing records are never duplicated; unknown records follow the
+   * same explicit retry path as {@link RetryInput}.
+   */
+  messageId?: string
 }
 
 /** Input accepted by the retry path. */
@@ -327,10 +333,23 @@ export class CollaborationRuntime {
       throw new CollaborationError('send was cancelled before the peer could receive it', 'SEND_ABORTED')
     }
     const link = this.authorizeSender(input.linkId, input.senderSessionId)
+    const messageId = input.messageId ?? this.newMessageId()
+    if (input.messageId !== undefined) {
+      const existing = this.repository.snapshot().outbox[messageKey(link.id, messageId)]
+      if (existing !== undefined) {
+        if (existing.state === 'accepted' || existing.state === 'rejected') return resultFromRecord(existing)
+        return this.retry({
+          linkId: input.linkId,
+          messageId,
+          senderSessionId: input.senderSessionId,
+          signal: input.signal,
+        })
+      }
+    }
     const envelope: CollaborationEnvelope = {
       v: 2,
       linkId: link.id,
-      messageId: this.newMessageId(),
+      messageId,
       sender: {
         nodeId: this.config.nodeId,
         sessionId: link.local.sessionId,
@@ -377,6 +396,19 @@ export class CollaborationRuntime {
         draft.outbox[key] = record
       })
     } catch (error) {
+      const raced = this.repository.snapshot().outbox[key]
+      if (raced !== undefined) {
+        // A concurrent stable-id caller won persistence while this call was
+        // waiting. Resolve through the existing record instead of reporting a
+        // spurious storage failure; a live first attempt remains in-flight.
+        if (raced.state === 'accepted' || raced.state === 'rejected') return resultFromRecord(raced)
+        return this.retry({
+          linkId: input.linkId,
+          messageId,
+          senderSessionId: input.senderSessionId,
+          signal: input.signal,
+        })
+      }
       throw new CollaborationError('could not persist the outbound message', 'STATE_UNAVAILABLE', { cause: error })
     }
     return this.transmit(record, input.signal)

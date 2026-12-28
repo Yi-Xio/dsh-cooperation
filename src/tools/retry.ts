@@ -1,6 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { RetryInput } from '../runtime/collaboration.js'
-import { requireCallerSession, sendResultForModel, type CollaborationOperations } from './shared.js'
+import { requireCallerSession, sendResultForModel, withVisibleFailureCode, type CollaborationOperations } from './shared.js'
 import { SEND_OUTPUT, SEND_OUTPUT_RENDER } from './send-output.js'
 
 /**
@@ -33,14 +33,16 @@ export function createRetryTool(runtime: CollaborationOperations) {
       render: SEND_OUTPUT_RENDER,
     },
     async execute(args, exec) {
-      const senderSessionId = requireCallerSession(exec)
-      const input: RetryInput = {
-        linkId: args.link_id,
-        messageId: args.message_id,
-        senderSessionId,
-        signal: exec.signal,
-      }
-      return sendResultForModel(await runtime.retry(input))
+      return withVisibleFailureCode(async () => {
+        const senderSessionId = requireCallerSession(exec)
+        const input: RetryInput = {
+          linkId: args.link_id,
+          messageId: args.message_id,
+          senderSessionId,
+          signal: exec.signal,
+        }
+        return sendResultForModel(await runtime.retry(input))
+      })
     },
   })
 }

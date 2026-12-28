@@ -1,7 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ManagedRemoveOutcome } from '../managed/types.js'
 import type { ManagedCollaboration } from '../managed/service.js'
-import { requireCallerSession } from './shared.js'
+import { requireCallerSession, withVisibleFailureCode } from './shared.js'
 
 const REMOVE_OUTPUT = {
   type: 'object' as const,
@@ -41,13 +41,15 @@ export function createRemoveTool(managed: Pick<ManagedCollaboration, 'remove'>) 
       render: (_args, value) => [{ type: 'text' as const, text: JSON.stringify(value) }],
     },
     async execute(args, exec) {
-      const senderSessionId = requireCallerSession(exec)
-      const outcome: ManagedRemoveOutcome = await managed.remove({
-        senderSessionId,
-        ...(args.link_id === undefined ? {} : { linkId: args.link_id }),
-        signal: exec.signal,
+      return withVisibleFailureCode(async () => {
+        const senderSessionId = requireCallerSession(exec)
+        const outcome: ManagedRemoveOutcome = await managed.remove({
+          senderSessionId,
+          ...(args.link_id === undefined ? {} : { linkId: args.link_id }),
+          signal: exec.signal,
+        })
+        return outcome
       })
-      return outcome
     },
   })
 }

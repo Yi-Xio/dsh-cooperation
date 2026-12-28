@@ -1,8 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createConnectTool } from '../../lib/tools/connect.js'
+import { createSessionTool } from '../../lib/tools/create.js'
+import { createInspectTool } from '../../lib/tools/inspect.js'
+import { createRemoveTool } from '../../lib/tools/remove.js'
+import { createRenameTool } from '../../lib/tools/rename.js'
 import { createRetryTool } from '../../lib/tools/retry.js'
 import { createSendTool } from '../../lib/tools/send.js'
 import { createStatusTool } from '../../lib/tools/status.js'
+import { CollaborationError } from '../../lib/runtime/errors.js'
 
 function fakeRuntime(overrides = {}) {
   const calls = { send: [], retry: [], status: [] }
@@ -140,6 +146,63 @@ test('tools reject agentless and subagent callers before invoking the runtime', 
   const { runtime, calls } = fakeRuntime()
   const tool = createSendTool(runtime)
   await assert.rejects(() => tool.execute({ link_id: 'lnk-1', message: 'Hello.' }, { signal: new AbortController().signal }), error => error.name === 'ToolContextUnavailableError')
-  await assert.rejects(() => tool.execute({ link_id: 'lnk-1', message: 'Hello.' }, execFor('subagent')), error => error.code === 'NOT_AUTHORIZED_SENDER')
+  await assert.rejects(
+    () => tool.execute({ link_id: 'lnk-1', message: 'Hello.' }, execFor('subagent')),
+    error => error.code === 'NOT_AUTHORIZED_SENDER' && error.message === '[NOT_AUTHORIZED_SENDER] subagent Sessions cannot participate in configured review collaborations',
+  )
   assert.equal(calls.send.length, 0)
+})
+
+test('send and retry output keeps duplicate as a boolean on an accepted result', async () => {
+  const accepted = {
+    status: 'accepted',
+    linkId: 'lnk-1',
+    messageId: 'msg-original',
+    duplicate: true,
+    receipt: {
+      linkId: 'lnk-1',
+      messageId: 'msg-original',
+      targetSessionId: 'remote-session',
+      deliveredMessageId: 'dsh-delivered-original',
+    },
+  }
+  for (const [tool, args] of [
+    [createSendTool(fakeRuntime({ send: async () => accepted }).runtime), { link_id: 'lnk-1', message: 'Hello.' }],
+    [createRetryTool(fakeRuntime({ retry: async () => accepted }).runtime), { link_id: 'lnk-1', message_id: 'msg-original' }],
+  ]) {
+    const result = await tool.execute(args, execFor())
+    assert.equal(result.status, 'accepted')
+    assert.equal(result.duplicate, true)
+    assert.equal(result.receipt.delivered_message_id, 'dsh-delivered-original')
+  }
+})
+
+test('all collaboration tools surface stable failure codes in the thrown model text', async () => {
+  const original = new CollaborationError('operation detail', 'TITLE_INVALID')
+  const fail = async () => { throw original }
+  const failSync = () => { throw original }
+  const cases = [
+    [createConnectTool({ connect: fail }), { host: 'peer-host', target_session: 'target' }],
+    [createSendTool({ send: fail, retry: fail, statusFor: fail }), { link_id: 'lnk-1', message: 'Hello.' }],
+    [createRetryTool({ send: fail, retry: fail, statusFor: fail }), { link_id: 'lnk-1', message_id: 'msg-1' }],
+    [createStatusTool({ send: fail, retry: fail, statusFor: failSync }), {}],
+    [createRemoveTool({ remove: fail }), { link_id: 'lnk-1' }],
+    [createInspectTool({ inspect: fail }), { session_id: 'target' }],
+    [createRenameTool({ rename: fail }), { session_id: 'target', title: 'Title' }],
+    [createSessionTool({ create: fail }), { operation_id: 'op-0123456789abcdef01234567' }],
+  ]
+  for (const [tool, args] of cases) {
+    await assert.rejects(
+      () => tool.execute(args, execFor()),
+      error => error instanceof CollaborationError && error.code === 'TITLE_INVALID'
+        && error.message === '[TITLE_INVALID] operation detail' && error.cause === original,
+    )
+  }
+  const create = createSessionTool({ create: fail })
+  const rename = createRenameTool({ rename: fail })
+  const status = createStatusTool({ send: fail, retry: fail, statusFor: failSync })
+  assert.match(create.description, /unresolved local create originally made with no prompt, title, or host is safely resumed under that same operation/)
+  assert.match(rename.description, /a definite rejection proves the previous title unchanged only when no earlier rename attempt remains unknown/)
+  assert.match(rename.description, /An earlier unconfirmed attempt stays unknown even if a later retry is rejected/)
+  assert.match(status.description, /Returns an error when the calling Session has no remote link/)
 })

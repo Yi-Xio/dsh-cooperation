@@ -29,6 +29,12 @@ export interface SendInput {
     senderSessionId: string;
     message: string;
     signal: AbortSignal;
+    /**
+     * Optional plugin-owned stable identity for an idempotent orchestration
+     * step. Existing records are never duplicated; unknown records follow the
+     * same explicit retry path as {@link RetryInput}.
+     */
+    messageId?: string;
 }
 /** Input accepted by the retry path. */
 export interface RetryInput {

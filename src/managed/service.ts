@@ -38,6 +38,7 @@ import type {
   ManagedRemoveResult,
   ManagedState,
 } from './types.js'
+import type { RemoteSessionControlRequest } from '../control/types.js'
 
 /** Product-facing local connection intent. */
 export interface ManagedConnectInput {
@@ -149,6 +150,14 @@ export class ManagedCollaboration {
   private locatorPublished = false
   private pendingPairings = 0
   private stopping = false
+  private readonly retiredLinkIds = new Set<string>()
+  private readonly linkPredecessors = new Map<string, string>()
+  private linkRemovalObserver:
+    | ((linkId: string, localSessionId: string, supersededLinkIds?: readonly string[]) => Promise<void> | void)
+    | undefined
+  private sessionControlHandler:
+    | ((request: RemoteSessionControlRequest) => Promise<unknown>)
+    | undefined
 
   /**
    * @param options - plugin context, private state directory, defaults, and logger.
@@ -163,6 +172,115 @@ export class ManagedCollaboration {
     this.locatorDir = options.locatorDir ?? join(homedir(), '.dsh', 'dsh-cooperation')
     this.remoteLocatorDir = options.remoteLocatorDir
     this.store = new ManagedStateStore(this.stateDir)
+  }
+
+  /**
+   * Attach the restricted Session-control domain handler before startup binds
+   * the loopback control endpoint. The manager keeps authentication, relay,
+   * and lifecycle only; business behavior remains in that domain.
+   * @param handler - target-side request handler.
+   */
+  setSessionControlHandler(
+    handler: (request: RemoteSessionControlRequest) => Promise<unknown>,
+  ): void {
+    this.sessionControlHandler = handler
+  }
+
+  /** Current authenticated node identity, available after state loading. */
+  get nodeId(): string {
+    if (this.state === undefined || this.stopping) fail('NOT_RUNNING', 'collaboration manager is not available')
+    return this.state.nodeId
+  }
+
+  /**
+   * Check whether this Node still has one locally-visible link.
+   * @param linkId - link identity recorded by the caller.
+   * @param localSessionId - calling local Session identity.
+   * @returns whether the link is still registered for that local Session.
+   */
+  hasLocalLink(linkId: string, localSessionId: string): boolean {
+    return this.state?.links.some(link => link.id === linkId && link.local.sessionId === localSessionId) ?? false
+  }
+
+  /**
+   * Find the locally registered link between two explicitly named Sessions.
+   * Used by Session control to recover whether an automatic link was ever
+   * committed, even when the SSH tunnel was not ready or the caller crashed.
+   * @param localSessionId - local ordinary Session endpoint.
+   * @param remoteSessionId - remote ordinary Session endpoint.
+   * @param remoteNodeId - remote node that owns the target endpoint.
+   * @returns the registered local link id, or undefined when no such link remains.
+   */
+  localLinkId(localSessionId: string, remoteSessionId: string, remoteNodeId: string): string | undefined {
+    if (this.state === undefined || this.stopping) return undefined
+    return this.state.links.find(link => link.local.sessionId === localSessionId
+      && link.remote.sessionId === remoteSessionId && link.remote.nodeId === remoteNodeId)?.id
+  }
+
+  /**
+   * Return whether this activation explicitly retired one local link. Control
+   * recovery uses this in addition to the live ledger so a removal racing a
+   * connect retry cannot be mistaken for a never-established link.
+   * @param linkId - link identity previously observed by the caller.
+   * @returns whether the local link was removed during this activation.
+   */
+  wasLocalLinkRemoved(linkId: string): boolean {
+    return this.retiredLinkIds.has(linkId)
+  }
+
+  /**
+   * Observe explicit local link removals so the owning control domain can
+   * persist the evidence before an operation attempts recovery.
+   * @param observer - synchronous or asynchronous revocation recorder.
+   */
+  setLinkRemovalObserver(
+    observer: (linkId: string, localSessionId: string, supersededLinkIds?: readonly string[]) => Promise<void> | void,
+  ): void {
+    this.linkRemovalObserver = observer
+  }
+
+  private rememberLinkReplacement(previousLinkId: string, replacementLinkId: string): void {
+    if (previousLinkId === replacementLinkId) return
+    this.linkPredecessors.delete(replacementLinkId)
+    this.linkPredecessors.set(replacementLinkId, previousLinkId)
+    while (this.linkPredecessors.size > 4096) {
+      const oldest = this.linkPredecessors.keys().next().value
+      if (oldest === undefined) break
+      this.linkPredecessors.delete(oldest)
+    }
+  }
+
+  private supersededLinkIds(linkId: string): readonly string[] {
+    const superseded: string[] = []
+    const seen = new Set<string>([linkId])
+    let previous = this.linkPredecessors.get(linkId)
+    while (previous !== undefined && !seen.has(previous)) {
+      superseded.push(previous)
+      seen.add(previous)
+      previous = this.linkPredecessors.get(previous)
+    }
+    return superseded
+  }
+
+  private rememberRetiredLink(linkId: string): void {
+    this.retiredLinkIds.delete(linkId)
+    this.retiredLinkIds.add(linkId)
+    if (this.retiredLinkIds.size > 4096) {
+      const oldest = this.retiredLinkIds.values().next().value
+      if (oldest !== undefined) this.retiredLinkIds.delete(oldest)
+    }
+  }
+
+  private async notifyLinkRemoval(
+    linkId: string,
+    localSessionId: string,
+    supersededLinkIds?: readonly string[],
+  ): Promise<void> {
+    try {
+      await this.linkRemovalObserver?.(linkId, localSessionId, supersededLinkIds)
+    } catch {
+      this.logger.warn(`dsh-cooperation: could not persist explicit removal of link "${linkId}" for control recovery`)
+    }
   }
 
   /** Load/generate identity, bind loopback endpoints, and restore automatic tunnels. */
@@ -528,7 +646,7 @@ export class ManagedCollaboration {
         socket.destroy()
       }
     }
-    const timer = setTimeout(() => {
+    let timer = setTimeout(() => {
       socket.destroy()
     }, 15_000)
     timer.unref()
@@ -595,6 +713,37 @@ export class ManagedCollaboration {
           if (this.stopping) fail('NOT_RUNNING', 'collaboration manager is stopping')
           return this.acceptRemove(request)
         }).then(
+          result => finish({ ok: true, result }),
+          error => finish(this.controlError(error)),
+        )
+        return
+      }
+      if (raw.action === 'inspect' || raw.action === 'rename' || raw.action === 'create') {
+        if (!isPlainObject(raw.request)) {
+          finish({ ok: false, error: { code: 'INVALID_CONTROL_REQUEST', message: 'control request is invalid' } })
+          return
+        }
+        if (this.sessionControlHandler === undefined || this.stopping) {
+          finish({
+            ok: false,
+            error: {
+              code: 'SESSION_CONTROL_UNAVAILABLE',
+              message: 'the collaboration plugin Session control domain is not running',
+            },
+          })
+          return
+        }
+        // Native cold reads or Session setup may legitimately exceed the short
+        // pairing-control read window. The helper replies within 60 seconds;
+        // keep serving up to 90 so accepted work can commit even when its
+        // response no longer reaches the caller, who then reports an unknown outcome.
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          socket.destroy()
+        }, 90_000)
+        timer.unref()
+        const request = { action: raw.action, request: raw.request } as RemoteSessionControlRequest
+        this.sessionControlHandler(request).then(
           result => finish({ ok: true, result }),
           error => finish(this.controlError(error)),
         )
@@ -882,6 +1031,12 @@ export class ManagedCollaboration {
       fail('RUNTIME_UPDATE_FAILED', sanitizeMessage(error instanceof Error ? error.message : 'runtime update failed'))
     }
     this.state = next
+    if (existingLink !== undefined && existingLink.id !== result.linkId) {
+      // The old id was replaced by the manager without an explicit removal.
+      // Keep the chain in this activation so a later explicit removal of the
+      // new id can still be attributed to an operation that recorded an ancestor.
+      this.rememberLinkReplacement(existingLink.id, result.linkId)
+    }
     if (result.responderOwnsTunnel) {
       await tunnels.stopPeer(result.remoteNodeId).catch(() => {})
     } else {
@@ -953,8 +1108,18 @@ export class ManagedCollaboration {
           timeoutMs: Math.max(90_000, this.baseConfig.transport.connectTimeoutMs + 15_000),
         })
         if (relay.ok) {
-          notified = true
-          peerCredentialRevoked = relay.result.credentialRevoked === true
+          const result: unknown = relay.result
+          if (!isPlainObject(result)
+            || typeof result.removed !== 'boolean'
+            || typeof result.removedLinks !== 'number' || !Number.isSafeInteger(result.removedLinks) || result.removedLinks < 0
+            || typeof result.credentialRevoked !== 'boolean'
+            || result.removed !== (result.removedLinks > 0)
+            || (!result.removed && result.credentialRevoked)) {
+            peerRemovalError = 'REMOTE_INVALID_RESPONSE: remote plugin returned an invalid removal result'
+          } else {
+            notified = true
+            peerCredentialRevoked = result.credentialRevoked
+          }
         } else {
           peerRemovalError = `${relay.error.code}: ${sanitizeMessage(relay.error.message)}`
         }
@@ -1014,6 +1179,12 @@ export class ManagedCollaboration {
       throw error
     }
     this.state = next
+    this.rememberRetiredLink(chosen.id)
+    await this.notifyLinkRemoval(
+      chosen.id,
+      chosen.local.sessionId,
+      this.supersededLinkIds(chosen.id),
+    )
     if (!peerStillUsed) {
       await this.tunnels?.stopPeer(peerId).catch(() => {})
     }
@@ -1059,6 +1230,10 @@ export class ManagedCollaboration {
       throw error
     }
     this.state = next
+    for (const id of ids) this.rememberRetiredLink(id)
+    for (const link of targets) {
+      await this.notifyLinkRemoval(link.id, link.local.sessionId, this.supersededLinkIds(link.id))
+    }
     if (!peerStillUsed) await this.tunnels?.stopPeer(request.requesterNodeId).catch(() => {})
     let credentialRevoked = false
     if (!peerStillUsed) {
