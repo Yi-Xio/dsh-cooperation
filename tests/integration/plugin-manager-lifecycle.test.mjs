@@ -62,7 +62,6 @@ test('isolated plugin_manager tool disables, re-enables without auto-dial, and r
   const tempHome = await mkdtemp(join(tmpdir(), 'dsh-review-collab-pm-'))
   const workDir = join(tempHome, 'work')
   const pluginStateDir = join(tempHome, 'plugin-state')
-  const locatorDir = join(tempHome, 'test-locator')
   const runId = randomBytes(6).toString('hex')
   const sessionId = `pm-acceptance-${runId}`
   await mkdir(workDir, { recursive: true })
@@ -109,7 +108,6 @@ test('isolated plugin_manager tool disables, re-enables without auto-dial, and r
       env: {
         ...env,
         DSH_PERMISSION_MODE: 'danger-full-access',
-        DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: locatorDir,
         REVIEW_PM_ACCEPTANCE_CONFIG: configPath,
       },
       cwd: workDir,

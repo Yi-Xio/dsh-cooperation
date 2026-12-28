@@ -1,8 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { createServer, type Server, type Socket } from 'node:net'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialKey, type CredentialKey } from '@deepseek-ai/dsh-credentials'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -22,7 +20,7 @@ import { isPlainObject, isSafeIdentifier, sanitizeMessage } from '../shared/vali
 import { JsonStateStore, StateRepository } from '../state/store.js'
 import { TransportManager } from '../transport/manager.js'
 import { relayInvite, relayRemove } from './remote.js'
-import { publishLocator, withdrawLocator } from './locator.js'
+import { defaultLocatorDir, publishLocator, withdrawLocator } from './locator.js'
 import { ManagedInstanceLock } from './lock.js'
 import { createManagedState, ManagedStateStore } from './store.js'
 import { ManagedTunnelManager } from './tunnel.js'
@@ -169,7 +167,7 @@ export class ManagedCollaboration {
     this.logger = options.logger
     this.sshCommand = options.sshCommand
     this.remoteStateDir = options.remoteStateDir
-    this.locatorDir = options.locatorDir ?? join(homedir(), '.dsh', 'dsh-cooperation')
+    this.locatorDir = options.locatorDir ?? defaultLocatorDir()
     this.remoteLocatorDir = options.remoteLocatorDir
     this.store = new ManagedStateStore(this.stateDir)
   }

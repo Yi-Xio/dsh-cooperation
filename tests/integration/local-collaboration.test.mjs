@@ -68,7 +68,7 @@ test('isolated local DSH host completes two ordinary Sessions through built-in s
     await rm(tempHome, { recursive: true, force: true })
   })
 
-  const env = { ...process.env, DSH_HOME: tempHome, DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: join(tempHome, 'locator') }
+  const env = { ...process.env, DSH_HOME: tempHome }
   delete env.DSH_PROFILE
   delete env.DSH_PROFILE_DIR
   delete env.DSH_WEB_URL

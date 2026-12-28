@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { dshPath } from '@deepseek-ai/dsh-home-paths'
 
 interface LocatorDocument {
   version: 1
@@ -12,9 +13,18 @@ function locatorDirValid(value: string): boolean {
 }
 
 /**
+ * Default discovery directory for a running instance, under the DSH home's
+ * state category. Tests and isolated acceptance may redirect it explicitly.
+ * @returns absolute locator directory derived from the effective DSH home.
+ */
+export function defaultLocatorDir(): string {
+  return dshPath('state', 'dsh-cooperation')
+}
+
+/**
  * Publish the private state directory location for a remote SSH helper running
  * as the same operating-system user. The locator contains no credentials.
- * @param locatorDir - stable discovery directory under the user home or isolated test root.
+ * @param locatorDir - DSH state directory for this plugin or an isolated test root.
  * @param stateDir - plugin private state directory.
  */
 export async function publishLocator(locatorDir: string, stateDir: string): Promise<void> {

@@ -1,6 +1,6 @@
 {
   "name": "dsh-cooperation",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "DSH 跨机 Session 通信与会话控制，提供被动状态查询、新建、改名与审核—执行协作 skill",
   "keywords": [
@@ -44,7 +44,7 @@
     "LICENSE"
   ],
   "engines": {
-    "dsh": "0.3.0-rc.3 || 0.3.0-rc.4 || 0.3.0-rc.5 || 0.4.0-rc.1",
+    "dsh": ">=0.3.0-rc.3 <=0.3.0-rc.5 || 0.4.0-rc.1",
     "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {

@@ -5,7 +5,7 @@ import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ManagedInstanceLock } from '../../lib/managed/lock.js'
-import { publishLocator, withdrawLocator } from '../../lib/managed/locator.js'
+import { defaultLocatorDir, publishLocator, withdrawLocator } from '../../lib/managed/locator.js'
 import { run as runRemoteHelper } from '../../lib/managed/remote-helper.js'
 import { ManagedTunnelManager } from '../../lib/managed/tunnel.js'
 import { assertPortAvailable, getFreePort, memoryLogger, waitFor, withTempDir } from '../helpers/common.mjs'
@@ -143,10 +143,24 @@ test('simultaneous contenders yield one owner and a stuck reclaim gate fails clo
   })
 })
 
+test('default locator lives under the effective DSH home state category', async () => {
+  await withTempDir('dsh-review-locator-default-', async (root) => {
+    const home = join(root, 'custom-dsh-home')
+    const previous = process.env.DSH_HOME
+    process.env.DSH_HOME = home
+    try {
+      assert.equal(defaultLocatorDir(), join(home, 'state', 'dsh-cooperation'))
+    } finally {
+      if (previous === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previous
+    }
+  })
+})
+
 test('published locator lets the remote helper find a non-default private state directory without credentials in the locator', async () => {
   await withTempDir('dsh-review-managed-locator-', async (root) => {
     const stateDir = join(root, 'custom-home', 'private-state')
-    const locatorDir = join(root, 'home', '.dsh', 'dsh-cooperation')
+    const locatorDir = join(root, 'home', 'state', 'dsh-cooperation')
     await mkdir(stateDir, { recursive: true, mode: 0o700 })
     const closedPort = await getFreePort()
     const controlSecret = 'c'.repeat(48)
@@ -174,6 +188,50 @@ test('published locator lets the remote helper find a non-default private state 
     assert.equal(JSON.stringify(result).includes(controlSecret), false)
     await withdrawLocator(locatorDir, stateDir)
     await assert.rejects(() => readFile(join(locatorDir, 'locator.json')), /ENOENT/)
+  })
+})
+
+test('remote helper reads only the state locator and rejects missing, legacy, or invalid discovery', async () => {
+  await withTempDir('dsh-review-managed-strict-locator-', async (root) => {
+    const home = join(root, 'home')
+    const stateDir = join(home, 'data', 'dsh-cooperation')
+    const locatorDir = join(home, 'state', 'dsh-cooperation')
+    const legacyLocatorDir = join(home, 'dsh-cooperation')
+    await mkdir(stateDir, { recursive: true, mode: 0o700 })
+    const controlSecret = 'c'.repeat(48)
+    await writeFile(join(stateDir, 'managed.json'), JSON.stringify({
+      version: 2, nodeId: 'rc-1111111111111111', controlSecret,
+      listenerPort: await getFreePort(), controlPort: await getFreePort(), links: [], peers: {},
+    }), { mode: 0o600 })
+    const invite = {
+      action: 'invite',
+      linkId: 'lnk-strict-discovery',
+      requesterNodeId: 'rc-2222222222222222',
+      requesterSessionId: 'requester-session',
+      targetSession: 'target-session',
+      allowResume: true,
+    }
+    await publishLocator(legacyLocatorDir, stateDir)
+    const previous = process.env.DSH_HOME
+    process.env.DSH_HOME = home
+    try {
+      const legacyOnly = await runRemoteHelper({ action: 'invite', invite })
+      assert.equal(legacyOnly.ok, false)
+      assert.equal(legacyOnly.error.code, 'REMOTE_PLUGIN_NOT_READY')
+
+      await publishLocator(locatorDir, stateDir)
+      const discovered = await runRemoteHelper({ action: 'invite', invite })
+      assert.equal(discovered.ok, false)
+      assert.equal(discovered.error.code, 'REMOTE_PLUGIN_UNAVAILABLE')
+
+      await writeFile(join(locatorDir, 'locator.json'), JSON.stringify({ version: 2, stateDir }), { mode: 0o600 })
+      const invalid = await runRemoteHelper({ action: 'invite', invite })
+      assert.equal(invalid.ok, false)
+      assert.equal(invalid.error.code, 'REMOTE_PLUGIN_NOT_READY')
+    } finally {
+      if (previous === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previous
+    }
   })
 })
 

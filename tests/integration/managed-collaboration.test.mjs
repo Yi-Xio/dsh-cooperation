@@ -129,16 +129,12 @@ test('automatic generic Session messaging connects real isolated DSH hosts, exch
     delete env.DSH_WEB_URL
     delete env.DSH_REVIEW_COLLAB_TEST_SSH_COMMAND
     delete env.DSH_REVIEW_COLLAB_TEST_REMOTE_STATE_DIR
+    delete env.DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR
+    delete env.DSH_REVIEW_COLLAB_TEST_REMOTE_LOCATOR_DIR
     return env
   }
-  const initiatorLocator = join(root, 'locator-initiator')
-  const responderLocator = join(root, 'locator-responder')
-  const initiatorEnv = {
-    ...cleanEnv(initiatorHome),
-    DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: initiatorLocator,
-    DSH_REVIEW_COLLAB_TEST_REMOTE_LOCATOR_DIR: responderLocator,
-  }
-  const responderEnv = { ...cleanEnv(responderHome), DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: responderLocator }
+  const initiatorEnv = cleanEnv(initiatorHome)
+  const responderEnv = cleanEnv(responderHome)
   for (const home of [initiatorHome, responderHome]) {
     const options = { env: cleanEnv(home), cwd: packageRoot, maxBuffer: 16 * 1024 * 1024 }
     await execFileAsync(dshBin, ['--profile', 'managed-test', '--from-default-profile', 'web', '--dump-config'], options)
@@ -201,6 +197,13 @@ test('automatic generic Session messaging connects real isolated DSH hosts, exch
   assert.equal(responderStatus.toolsVisible, true)
   assert.equal(initiatorStatus.skillVisible, true)
   assert.equal(responderStatus.skillVisible, true)
+  for (const home of [initiatorHome, responderHome]) {
+    assert.deepEqual(
+      await readJson(join(home, 'state', 'dsh-cooperation', 'locator.json')),
+      { version: 1, stateDir: stateDirFor(home) },
+    )
+    await assert.rejects(readFile(join(home, 'dsh-cooperation', 'locator.json')), { code: 'ENOENT' })
+  }
 
   const first = initiatorStatus.state
   const second = responderStatus.state

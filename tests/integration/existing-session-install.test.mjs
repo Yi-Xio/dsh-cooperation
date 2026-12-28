@@ -33,13 +33,11 @@ test('installing the bundle through plugin_manager makes native messaging visibl
 }, async (t) => {
   const tempHome = await mkdtemp(join(tmpdir(), 'dsh-existing-session-install-'))
   const workDir = join(tempHome, 'work')
-  const locatorDir = join(tempHome, 'test-locator')
   const profile = 'existing-session-install-test'
   const statusPath = join(tempHome, 'status.json')
   const configPath = join(tempHome, 'config.json')
   const marker = 'EXISTING_SESSION_NATIVE_MESSAGE_4f2c'
   await mkdir(workDir, { recursive: true })
-  await mkdir(locatorDir, { recursive: true })
   await writeFile(configPath, JSON.stringify({
     sessionA: 'existing-session-a-before-install',
     sessionB: 'existing-session-b-before-install',
@@ -76,7 +74,6 @@ test('installing the bundle through plugin_manager makes native messaging visibl
       env: {
         ...env,
         DSH_PERMISSION_MODE: 'danger-full-access',
-        DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: locatorDir,
         REVIEW_EXISTING_INSTALL_CONFIG: configPath,
       },
       cwd: workDir,

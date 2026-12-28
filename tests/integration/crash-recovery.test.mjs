@@ -81,8 +81,6 @@ test('forced DSH host kill during an in-flight generic text send persists unknow
     .replace('__REMOTE_HOME__', responderHome), 'utf8')
   await chmod(sshPath, 0o755)
 
-  const initiatorLocator = join(root, 'initiator-locator')
-  const responderLocator = join(root, 'responder-locator')
   const PATH = `${binDir}:${process.env.PATH ?? ''}`
   const cleanEnv = (home) => {
     const value = { ...process.env, DSH_HOME: home, PATH, REVIEW_CRASH_PROXY_STATS: dropStatsPath }
@@ -95,12 +93,8 @@ test('forced DSH host kill during an in-flight generic text send persists unknow
     delete value.REVIEW_CRASH_RECOVERY_CONFIG
     return value
   }
-  const initiatorEnv = {
-    ...cleanEnv(initiatorHome),
-    DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: initiatorLocator,
-    DSH_REVIEW_COLLAB_TEST_REMOTE_LOCATOR_DIR: responderLocator,
-  }
-  const responderEnv = { ...cleanEnv(responderHome), DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: responderLocator }
+  const initiatorEnv = cleanEnv(initiatorHome)
+  const responderEnv = cleanEnv(responderHome)
   for (const home of [initiatorHome, responderHome]) {
     const options = { env: cleanEnv(home), cwd: packageRoot, maxBuffer: 16 * 1024 * 1024 }
     await execFileAsync(dshBin, ['--profile', PROFILE, '--from-default-profile', 'web', '--dump-config'], options)

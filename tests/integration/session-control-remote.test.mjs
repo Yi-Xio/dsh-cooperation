@@ -49,8 +49,6 @@ test(`SSH control inspects and renames remote ordinary Sessions and creates a pr
   const root = await mkdtemp(join(tmpdir(), 'dsh-session-control-remote-'))
   const sourceHome = join(root, 'source-home')
   const targetHome = join(root, 'target-home')
-  const sourceLocator = join(root, 'source-locator')
-  const targetLocator = join(root, 'target-locator')
   const binDir = join(root, 'bin')
   const sourceWork = join(root, 'source-work')
   const targetWork = join(root, 'target-work')
@@ -124,8 +122,8 @@ test(`SSH control inspects and renames remote ordinary Sessions and creates a pr
     delete env.DSH_TEST_FAKE_SSH_DROP_STATE
     return env
   }
-  const sourceEnv = { ...cleanEnv(sourceHome), DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: sourceLocator, DSH_REVIEW_COLLAB_TEST_REMOTE_LOCATOR_DIR: targetLocator }
-  const targetEnv = { ...cleanEnv(targetHome), DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: targetLocator }
+  const sourceEnv = cleanEnv(sourceHome)
+  const targetEnv = cleanEnv(targetHome)
 
   for (const [home, env, work] of [[targetHome, cleanEnv(targetHome), targetWork], [sourceHome, cleanEnv(sourceHome), sourceWork]]) {
     const options = { env, cwd: work, maxBuffer: 16 * 1024 * 1024 }

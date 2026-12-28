@@ -1,6 +1,7 @@
 // Self-contained helper executed by the remote Node runtime over SSH. It reads
-// only the plugin-owned private discovery file and sends one authenticated
-// loopback control request. It is never sent credentials on its command line.
+// only the plugin-owned locator in the remote DSH state directory and sends one
+// authenticated loopback control request. It is never sent credentials on its
+// command line and never falls back to a durable state directory.
 import { readFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { homedir } from 'node:os'
@@ -39,25 +40,21 @@ async function stateDirFor(request: RemoteHelperRequest): Promise<string> {
   if (typeof request.stateDir === 'string' && request.stateDir.length > 0) {
     return resolve(request.stateDir)
   }
-  // The running plugin publishes a tiny locator under the operating-system
-  // home. This makes a custom DSH_HOME discoverable without putting paths or
-  // secrets in SSH command arguments.
+  const configuredHome = process.env.DSH_HOME
+  const home = typeof configuredHome === 'string' && configuredHome.trim().length > 0
+    ? resolve(configuredHome)
+    : join(homedir(), '.dsh')
   const locatorDir = typeof request.locatorDir === 'string' && request.locatorDir.length > 0
     ? resolve(request.locatorDir)
-    : join(homedir(), '.dsh', 'dsh-cooperation')
-  try {
-    const locator = JSON.parse(await readFile(join(locatorDir, 'locator.json'), 'utf8')) as unknown
-    if (locator !== null && typeof locator === 'object'
-      && typeof (locator as { stateDir?: unknown }).stateDir === 'string') {
-      const stateDir = (locator as { stateDir: string }).stateDir
-      if (stateDir.trim().length > 0) return resolve(stateDir)
-    }
-  } catch {
-    // Older installs and default homes fall back to the DSH home convention.
+    : join(home, 'state', 'dsh-cooperation')
+  const locator = JSON.parse(await readFile(join(locatorDir, 'locator.json'), 'utf8')) as unknown
+  if (locator === null || typeof locator !== 'object'
+    || (locator as { version?: unknown }).version !== 1
+    || typeof (locator as { stateDir?: unknown }).stateDir !== 'string'
+    || (locator as { stateDir: string }).stateDir.trim().length === 0) {
+    throw new Error('collaboration locator is invalid')
   }
-  const home = process.env.DSH_HOME
-  const root = typeof home === 'string' && home.trim().length > 0 ? resolve(home) : join(homedir(), '.dsh')
-  return join(root, 'data', 'dsh-cooperation')
+  return resolve((locator as { stateDir: string }).stateDir)
 }
 
 async function readDiscovery(request: RemoteHelperRequest): Promise<Discovery | undefined> {

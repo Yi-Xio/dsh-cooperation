@@ -115,6 +115,42 @@ function tokenOf(creds) {
   return [...creds.records.values()][0].payload.token
 }
 
+test('default locator is published under DSH_HOME state and withdrawn on stop while durable data remains', async () => {
+  await withTempDir('dsh-review-managed-locator-lifecycle-', async (root) => {
+    const home = join(root, 'home')
+    const stateDir = join(root, 'private-state')
+    const locatorDir = join(home, 'state', 'dsh-cooperation')
+    const previous = process.env.DSH_HOME
+    process.env.DSH_HOME = home
+    let service
+    try {
+      const node = nodeDouble('locator-lifecycle-session')
+      node.ctx.credentials = credentialsDouble().service
+      service = new ManagedCollaboration({
+        ctx: node.ctx,
+        stateDir,
+        baseConfig: resolveConfig({ stateDir }),
+        logger,
+      })
+      await service.start()
+      assert.deepEqual(
+        JSON.parse(await readFile(join(locatorDir, 'locator.json'), 'utf8')),
+        { version: 1, stateDir },
+      )
+      await assert.rejects(readFile(join(home, 'dsh-cooperation', 'locator.json')), /ENOENT/)
+      const nodeId = service.nodeId
+      await service.stop()
+      await assert.rejects(readFile(join(locatorDir, 'locator.json')), /ENOENT/)
+      const durable = JSON.parse(await readFile(join(stateDir, 'managed.json'), 'utf8'))
+      assert.equal(durable.nodeId, nodeId)
+    } finally {
+      await service?.stop().catch(() => {})
+      if (previous === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previous
+    }
+  })
+})
+
 test('generic managed link reuses its id and rotates shared credentials, carries text both ways, and revokes both sides', async (t) => {
   await withTempDir('dsh-review-managed-lifecycle-', async (root) => {
     const value = await fixture(root)

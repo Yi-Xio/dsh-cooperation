@@ -133,7 +133,6 @@ test('isolated DSH profile activates automatic generic Session messaging and ski
   )
 
   const stateDir = join(tempHome, 'plugin-state')
-  const locatorDir = join(tempHome, 'test-locator')
   const reportPath = join(tempHome, 'probe-report.json')
   const profilePatchPath = join(tempHome, 'profiles', 'collab-test', 'cordis.patch.yml')
   await writeFile(profilePatchPath, profilePatch({ stateDir }))
@@ -144,7 +143,6 @@ test('isolated DSH profile activates automatic generic Session messaging and ski
     {
       env: {
         ...env,
-        DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: locatorDir,
         REVIEW_COLLAB_PROBE_REPORT: reportPath,
       },
       cwd: packageRoot,

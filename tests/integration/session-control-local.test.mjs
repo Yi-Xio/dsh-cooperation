@@ -67,7 +67,7 @@ test('isolated local DSH host passively inspects cold/loaded/running Sessions, r
     if (child !== undefined) await stopChild(child, exitPromise)
     await rm(tempHome, { recursive: true, force: true })
   })
-  const env = { ...process.env, DSH_HOME: tempHome, DSH_REVIEW_COLLAB_TEST_LOCATOR_DIR: join(tempHome, 'locator') }
+  const env = { ...process.env, DSH_HOME: tempHome }
   delete env.DSH_PROFILE
   delete env.DSH_PROFILE_DIR
   delete env.DSH_WEB_URL
